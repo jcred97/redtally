@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatExpenseDate, getManilaToday, parseExpenseDate } from "@/app/lib/expenses/date";
 import { formatPesoAmount } from "@/app/lib/expenses/money";
+import { getPayLaterProviderName } from "@/app/lib/pay-later/providers";
 import type { Bill } from "../../_lib/billing/access";
 import { expenseHistoryEntryHref } from "../../_lib/navigation";
 import BillTableRow from "./BillTableRow";
@@ -10,8 +11,21 @@ function BillingDate({ date }: { date: Date }) {
   return <time dateTime={date.toISOString().slice(0, 10)}>{formatExpenseDate(date)}</time>;
 }
 
+function BillingPeriod({ bill, showLabel = false }: { bill: Bill; showLabel?: boolean }) {
+  const isSPayLater = bill.installments.length > 0 && bill.installments.every(({ expense }) => expense.payLaterProviderKey === "shopee");
+  const provider = isSPayLater ? getPayLaterProviderName("shopee") : "";
+  let label = provider;
+  if (showLabel) label = provider ? `${provider} billing period` : "Billing period";
+  return (
+    <>
+      {label && `${label} · `}
+      <BillingDate date={bill.periodStart} /> to <BillingDate date={bill.periodEnd} />
+    </>
+  );
+}
+
 function BillCard({ bill, open, children }: { bill: Bill; open: boolean; children: ReactNode }) {
-  const { id, periodStart, periodEnd, dueDate, totalCentavos, installments } = bill;
+  const { id, dueDate, totalCentavos, installments } = bill;
 
   return (
     <article aria-labelledby={`bill-due-${id}`} className="rounded-xl border border-gray-800 bg-gray-900">
@@ -26,7 +40,7 @@ function BillCard({ bill, open, children }: { bill: Bill; open: boolean; childre
           </p>
         </div>
         <p className="mt-1 text-sm text-gray-400">
-          Billing period <BillingDate date={periodStart} /> to <BillingDate date={periodEnd} />
+          <BillingPeriod bill={bill} showLabel />
         </p>
       </header>
       <details open={open} className="group">
@@ -92,7 +106,7 @@ function BillSchedule({ bills, headingId, openFirst = false, expenseGroupPublicI
           {bills.map((bill, index) => (
             <BillTableRow key={bill.id} id={bill.id} initiallyOpen={openFirst && index === 0}
               dueDate={<BillingDate date={bill.dueDate} />}
-              period={<><BillingDate date={bill.periodStart} /> to <BillingDate date={bill.periodEnd} /></>}
+              period={<BillingPeriod bill={bill} />}
               total={formatPesoAmount(bill.totalCentavos)} count={bill.installments.length}>
               <Installments installments={bill.installments} expenseGroupPublicId={expenseGroupPublicId} />
             </BillTableRow>

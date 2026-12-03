@@ -5,7 +5,7 @@ type BillingInstallment = {
   id: number;
   installmentNumber: number;
   amountCentavos: number;
-  expense: { id: number; title: string; spayLaterMonths: number | null };
+  expense: { id: number; title: string; spayLaterMonths: number | null; payLaterProviderKey: string | null };
 };
 
 export type Bill = {
@@ -57,7 +57,7 @@ export function createBillingAccess(db: PrismaClient, requireUserId: () => Promi
                   id: true,
                   installmentNumber: true,
                   amountCentavos: true,
-                  expense: { select: { id: true, title: true, spayLaterMonths: true } },
+                  expense: { select: { id: true, title: true, spayLaterMonths: true, payLaterProviderKey: true } },
                 },
               },
             },

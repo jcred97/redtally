@@ -92,7 +92,7 @@ async function expectSchedule(section: Locator, expected: ExpectedBill[], neares
   await expect(section.getByRole("heading", { level: 4 })).toHaveText(expected.map(({ dueDate }) => `Due ${dueDate}`));
   for (const [index, { period, dueDate, total, installments }] of expected.entries()) {
     const bill = section.getByRole("article", { name: `Due ${dueDate}`, exact: true });
-    await expect(bill.getByText(period, { exact: false })).toBeVisible();
+    await expect(bill.getByText(`SPayLater billing period · ${period}`, { exact: true })).toBeVisible();
     await expect(bill.locator("header").getByText(total)).toBeVisible();
     const defaultOpen = nearestOpen && index === 0;
     const disclosure = bill.locator("summary");
@@ -125,7 +125,7 @@ async function expectScheduleTable(section: Locator, expected: ExpectedBill[], n
   await expect(table.getByRole("rowheader")).toHaveText(expected.map(({ dueDate }) => dueDate));
   for (const [index, bill] of expected.entries()) {
     const group = table.getByRole("rowgroup").filter({ has: section.page().getByRole("rowheader", { name: bill.dueDate, exact: true }) });
-    await expect(group.getByRole("cell", { name: bill.period, exact: true })).toBeVisible();
+    await expect(group.getByRole("cell", { name: `SPayLater · ${bill.period}`, exact: true })).toBeVisible();
     const summary = group.getByRole("row").first();
     await expect(summary.getByRole("cell", { name: bill.total, exact: true })).toBeVisible();
     const toggle = summary.getByRole("button");
