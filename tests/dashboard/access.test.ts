@@ -108,6 +108,36 @@ test("dashboard totals and monthly budget writes use the owned group and authori
       assert.deepEqual(future?.categories, []);
     });
 
+    await t.test("incoming bills total only unpaid populated bills in the group across all due dates", async () => {
+      const ownExpenses = await client.expense.findMany({ where: { expenseGroupId: own.id }, orderBy: { id: "asc" }, take: 2 });
+      const foreignExpense = await client.expense.findFirstOrThrow({ where: { expenseGroupId: foreign.id } });
+      async function createBill(groupId: number, month: number) {
+        return client.billing.create({ data: {
+          expenseGroupId: groupId, dueDay: 15,
+          periodStart: new Date(Date.UTC(2026, month - 2, 5)),
+          periodEnd: new Date(Date.UTC(2026, month - 1, 4)),
+          statementDate: new Date(Date.UTC(2026, month - 1, 5)),
+          dueDate: new Date(Date.UTC(2026, month - 1, 15)),
+        } });
+      }
+      const later = await createBill(own.id, 4);
+      const past = await createBill(own.id, 2);
+      const paid = await createBill(own.id, 3);
+      const otherBill = await createBill(foreign.id, 3);
+      await createBill(own.id, 5);
+      await client.billingInstallment.createMany({ data: [
+        { billingId: later.id, expenseGroupId: own.id, expenseId: ownExpenses[0].id, installmentNumber: 3, amountCentavos: 30 },
+        { billingId: past.id, expenseGroupId: own.id, expenseId: ownExpenses[0].id, installmentNumber: 1, amountCentavos: 10 },
+        { billingId: past.id, expenseGroupId: own.id, expenseId: ownExpenses[1].id, installmentNumber: 1, amountCentavos: 20 },
+        { billingId: paid.id, expenseGroupId: own.id, expenseId: ownExpenses[0].id, installmentNumber: 2, amountCentavos: 100 },
+        { billingId: otherBill.id, expenseGroupId: foreign.id, expenseId: foreignExpense.id, installmentNumber: 1, amountCentavos: 500 },
+      ] });
+      await client.billing.update({ where: { id: paid.id }, data: { status: "PAID" } });
+      const dashboard = await alice.get(own.id, month, today);
+      assert.deepEqual(dashboard?.incomingBills, [past, later].map(({ id, dueDate }) => ({ id, dueDate, totalCentavos: BigInt(30) })));
+      assert.equal(dashboard?.totalCentavos, 4_294_967_324);
+    });
+
     await t.test("sets, edits, and removes one budget in the selected group and month", async () => {
       await alice.saveBudget(own.id, month, "123.45");
       const where = { expenseGroupId_budgetMonth: { expenseGroupId: own.id, budgetMonth: new Date("2026-03-01") } };

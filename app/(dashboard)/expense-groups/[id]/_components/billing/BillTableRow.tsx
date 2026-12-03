@@ -2,10 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 
-export default function BillTableRow({ id, dueDate, period, total, count, initiallyOpen, children }: {
+export default function BillTableRow({ id, dueDate, period, paymentStatus, total, count, initiallyOpen, children }: {
   id: number;
   dueDate: ReactNode;
   period: ReactNode;
+  paymentStatus: ReactNode;
   total: string;
   count: number;
   initiallyOpen: boolean;
@@ -30,10 +31,11 @@ export default function BillTableRow({ id, dueDate, period, total, count, initia
             {open ? "Hide" : "Show"} installments ({count})
           </button>
         </td>
+        <td className="px-4 py-2">{paymentStatus}</td>
         <td className="px-4 py-3 text-right font-semibold tabular-nums">{total}</td>
       </tr>
       <tr id={detailId} hidden={!open}>
-        <td colSpan={4}>{children}</td>
+        <td colSpan={5}>{children}</td>
       </tr>
     </tbody>
   );

@@ -121,14 +121,14 @@ async function expectSchedule(section: Locator, expected: ExpectedBill[], neares
 
 async function expectScheduleTable(section: Locator, expected: ExpectedBill[], nearestOpen: boolean) {
   const table = section.getByRole("table");
-  await expect(table.getByRole("columnheader")).toHaveText(["Due date", "Billing period", "Installments", "Estimated total"]);
+  await expect(table.getByRole("columnheader")).toHaveText(["Due date", "Billing period", "Installments", "Payment status", "Estimated total"]);
   await expect(table.getByRole("rowheader")).toHaveText(expected.map(({ dueDate }) => dueDate));
   for (const [index, bill] of expected.entries()) {
     const group = table.getByRole("rowgroup").filter({ has: section.page().getByRole("rowheader", { name: bill.dueDate, exact: true }) });
     await expect(group.getByRole("cell", { name: `SPayLater · ${bill.period}`, exact: true })).toBeVisible();
     const summary = group.getByRole("row").first();
     await expect(summary.getByRole("cell", { name: bill.total, exact: true })).toBeVisible();
-    const toggle = summary.getByRole("button");
+    const toggle = summary.getByRole("button", { name: /installments/i });
     const initiallyOpen = nearestOpen && index === 0;
     const label = `installments (${bill.installments.length})`;
     await expect(toggle).toHaveAttribute("aria-expanded", String(initiallyOpen));
@@ -174,6 +174,28 @@ test("creating and editing SPayLater purchases generates bills without duplicati
 
   const historyPath = `${groupPath}/expenses?allMonths=1`;
   const billingTab = tabs.getByRole("link", { name: "Billing", exact: true });
+  const dashboardTab = tabs.getByRole("link", { name: "Dashboard", exact: true });
+  const incoming = page.getByRole("region", { name: "Incoming bills" });
+  const firstDue = firstThreeBills[0].dueDate;
+  const firstRow = upcoming.getByRole("row").filter({ has: page.getByRole("rowheader", { name: firstDue, exact: true }) });
+  await dashboardTab.click();
+  await expect(incoming.getByRole("listitem")).toHaveCount(3);
+  await expect(incoming.getByRole("listitem").filter({ hasText: firstDue })).toContainText("₱333.34");
+  await incoming.getByRole("link", { name: "View billing" }).click();
+  await firstRow.getByRole("button", { name: "Mark as paid" }).click();
+  await expect(firstRow.getByText("Paid", { exact: true })).toBeVisible();
+  await dashboardTab.click();
+  await expect(incoming.getByRole("listitem")).toHaveCount(2);
+  await expect(incoming.getByText(`Due ${firstDue}`, { exact: true })).toHaveCount(0);
+  await billingTab.click();
+  await page.setViewportSize({ width: 360, height: 820 });
+  const firstCard = upcoming.getByRole("article", { name: `Due ${firstDue}`, exact: true });
+  await firstCard.getByRole("button", { name: "Mark as unpaid" }).click();
+  await expect(firstCard.getByText("Unpaid", { exact: true })).toBeVisible();
+  await dashboardTab.click();
+  await expect(incoming.getByRole("listitem")).toHaveCount(3);
+  await expect(incoming.getByRole("listitem").filter({ hasText: firstDue })).toContainText("₱333.34");
+  await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(historyPath);
   const converted = await editExpense(page, sameCyclePurchase);
   await chooseOption(converted, "Payment Method", "Pay Later");

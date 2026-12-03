@@ -56,6 +56,9 @@ test("billing migration preserves expense history and enforces bill dates, uniqu
     const { id: finalFifthBillId } = (await addBill(7, 5, finalFifthCycle)).rows[0];
     const { id: otherBillId } = (await addBill(8, 5, fifthCycle)).rows[0];
 
+    await db.exec(await readMigration("20261203010000_add_billing_status"));
+    assert.deepEqual((await db.query('SELECT DISTINCT status FROM "Billing"')).rows, [{ status: "UNPAID" }]);
+
     await assert.rejects(addBill(7, 5, fifthCycle), { code: "23505" });
     await assert.rejects(addBill(7, 10, fifthCycle), { code: "23514" });
     await assert.rejects(addBill(7, 5, ["2026-06-24", ...fifthCycle.slice(1)]), { code: "23514" });

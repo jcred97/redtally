@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatPesoAmount } from "@/app/lib/expenses/money";
+import { formatExpenseDate } from "@/app/lib/expenses/date";
 import type { DashboardData } from "../../_lib/dashboard/access";
 import { lastDayOfDashboardMonth } from "../../_lib/dashboard/period";
 import ExpenseGroupEmptyState from "../ExpenseGroupEmptyState";
@@ -64,6 +65,29 @@ export default function ExpenseDashboard({
         </section>
         <SpendingTrend dashboard={dashboard} />
       </div>
+      <section aria-labelledby="dashboard-incoming-bills" className="rounded-2xl border border-gray-800 bg-gray-900 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="dashboard-incoming-bills" className="text-lg font-semibold">Incoming bills</h2>
+          <Link href={`${groupPath}/billing`} className="button-secondary inline-flex min-h-10 items-center rounded-lg px-4 text-sm font-medium">
+            View billing
+          </Link>
+        </div>
+        {dashboard.incomingBills.length === 0 ? (
+          <p className="mt-2 text-sm text-gray-400">No unpaid bills.</p>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-gray-400">Unpaid bills across all months. Amounts exclude interest and fees.</p>
+            <ul className="mt-3 divide-y divide-gray-800 text-sm">
+              {dashboard.incomingBills.map(({ id, dueDate, totalCentavos }) => (
+                <li key={id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
+                  <span>Due <time dateTime={dueDate.toISOString().slice(0, 10)}>{formatExpenseDate(dueDate)}</time></span>
+                  <span className="font-semibold tabular-nums">{formatPesoAmount(totalCentavos)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
     </div>
   );
 }

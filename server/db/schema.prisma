@@ -36,6 +36,11 @@ enum RecurringExpenseStatus {
   NEEDS_ATTENTION
 }
 
+enum BillingStatus {
+  UNPAID
+  PAID
+}
+
 model ExpenseGroup {
   id                 Int                 @id @default(autoincrement())
   publicId           String              @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -114,6 +119,7 @@ model Billing {
   periodEnd      DateTime             @db.Date
   statementDate  DateTime             @db.Date
   dueDate        DateTime             @db.Date
+  status         BillingStatus        @default(UNPAID)
   installments   BillingInstallment[]
 
   @@unique([id, expenseGroupId])

@@ -81,6 +81,10 @@ export default function DashboardSkeleton() {
             </div>
           </div>
         </div>
+        <div className="rounded-2xl border border-gray-800 bg-gray-900 p-4 sm:p-6">
+          <h2 className="text-lg font-semibold">Incoming bills</h2>
+          <Skeleton className="mt-3 h-5 w-32" />
+        </div>
       </div>
     </>
   );

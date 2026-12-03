@@ -20,11 +20,14 @@ type DashboardSeries = {
   dailyCentavos: number[];
 };
 
+type IncomingBill = { id: number; dueDate: Date; totalCentavos: bigint };
+
 export type DashboardData = DashboardSeries & {
   comparison: DashboardSeries | null;
   expenseCount: number;
   budgetCentavos: number | null;
   categories: DashboardCategory[];
+  incomingBills: IncomingBill[];
 };
 
 type DailyTotal = { day: number; totalCentavos: bigint };
@@ -113,6 +116,16 @@ export function createDashboardAccess(db: PrismaClient, requireUserId: () => Pro
         });
         if (!group) return null;
 
+        // Unpaid bills stay visible across report months, including after their due date.
+        const incomingBills = await tx.$queryRaw<IncomingBill[]>`
+          SELECT bill.id, bill."dueDate", SUM(installment."amountCentavos") AS "totalCentavos"
+          FROM "Billing" bill
+          JOIN "BillingInstallment" installment ON installment."billingId" = bill.id
+          WHERE bill."expenseGroupId" = ${expenseGroupId} AND bill.status = 'UNPAID'
+          GROUP BY bill.id
+          ORDER BY bill."dueDate", bill.id
+        `;
+
         // Group by the stored UTC calendar day, including legacy timestamps with a time.
         const currentRows = await tx.$queryRaw<DailyCategoryTotal[]>`
           SELECT EXTRACT(DAY FROM expense.date)::integer AS day, category.id, category.name,
@@ -143,6 +156,7 @@ export function createDashboardAccess(db: PrismaClient, requireUserId: () => Pro
           ...summarizeCategories(currentRows),
           comparison,
           budgetCentavos: group.budgets[0]?.amountCentavos ?? null,
+          incomingBills,
         };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     },

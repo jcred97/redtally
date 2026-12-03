@@ -163,6 +163,7 @@ export default async function ExpenseGroupPage({
         ) : billing ? (
           <BillingTab
             bills={billing}
+            expenseGroupId={id}
             expenseGroupPublicId={expenseGroup.publicId}
             emptyState={<BillingEmptyState expenseGroupId={id} categories={categoryOptions} payLaterHref={groupPath + payLaterTab} />}
           />

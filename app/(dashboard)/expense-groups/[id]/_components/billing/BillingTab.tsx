@@ -6,6 +6,7 @@ import { getPayLaterProviderName } from "@/app/lib/pay-later/providers";
 import type { Bill } from "../../_lib/billing/access";
 import { expenseHistoryEntryHref } from "../../_lib/navigation";
 import BillTableRow from "./BillTableRow";
+import BillPaymentStatus from "./BillPaymentStatus";
 
 function BillingDate({ date }: { date: Date }) {
   return <time dateTime={date.toISOString().slice(0, 10)}>{formatExpenseDate(date)}</time>;
@@ -24,7 +25,7 @@ function BillingPeriod({ bill, showLabel = false }: { bill: Bill; showLabel?: bo
   );
 }
 
-function BillCard({ bill, open, children }: { bill: Bill; open: boolean; children: ReactNode }) {
+function BillCard({ bill, open, expenseGroupId, children }: { bill: Bill; open: boolean; expenseGroupId: number; children: ReactNode }) {
   const { id, dueDate, totalCentavos, installments } = bill;
 
   return (
@@ -42,6 +43,9 @@ function BillCard({ bill, open, children }: { bill: Bill; open: boolean; childre
         <p className="mt-1 text-sm text-gray-400">
           <BillingPeriod bill={bill} showLabel />
         </p>
+        <div className="mt-3">
+          <BillPaymentStatus expenseGroupId={expenseGroupId} billId={bill.id} status={bill.status} />
+        </div>
       </header>
       <details open={open} className="group">
         <summary className="mx-4 mb-1 w-fit cursor-pointer rounded-sm py-2 text-sm font-medium text-gray-200 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400">
@@ -78,17 +82,18 @@ function Installments({ installments, expenseGroupPublicId }: { installments: Bi
   );
 }
 
-function BillSchedule({ bills, headingId, openFirst = false, expenseGroupPublicId }: {
+function BillSchedule({ bills, headingId, openFirst = false, expenseGroupId, expenseGroupPublicId }: {
   bills: Bill[];
   headingId: string;
   openFirst?: boolean;
+  expenseGroupId: number;
   expenseGroupPublicId: string;
 }) {
   return (
     <>
       <div className="space-y-3 md:hidden">
         {bills.map((bill, index) => (
-          <BillCard key={bill.id} bill={bill} open={openFirst && index === 0}>
+          <BillCard key={bill.id} bill={bill} open={openFirst && index === 0} expenseGroupId={expenseGroupId}>
             <Installments installments={bill.installments} expenseGroupPublicId={expenseGroupPublicId} />
           </BillCard>
         ))}
@@ -100,6 +105,7 @@ function BillSchedule({ bills, headingId, openFirst = false, expenseGroupPublicI
               <th scope="col" className="px-4 py-3 font-medium">Due date</th>
               <th scope="col" className="px-4 py-3 font-medium">Billing period</th>
               <th scope="col" className="px-4 py-3 font-medium">Installments</th>
+              <th scope="col" className="px-4 py-3 font-medium">Payment status</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Estimated total</th>
             </tr>
           </thead>
@@ -107,6 +113,7 @@ function BillSchedule({ bills, headingId, openFirst = false, expenseGroupPublicI
             <BillTableRow key={bill.id} id={bill.id} initiallyOpen={openFirst && index === 0}
               dueDate={<BillingDate date={bill.dueDate} />}
               period={<BillingPeriod bill={bill} />}
+              paymentStatus={<BillPaymentStatus expenseGroupId={expenseGroupId} billId={bill.id} status={bill.status} />}
               total={formatPesoAmount(bill.totalCentavos)} count={bill.installments.length}>
               <Installments installments={bill.installments} expenseGroupPublicId={expenseGroupPublicId} />
             </BillTableRow>
@@ -117,8 +124,9 @@ function BillSchedule({ bills, headingId, openFirst = false, expenseGroupPublicI
   );
 }
 
-export default function BillingTab({ bills, expenseGroupPublicId, emptyState }: {
+export default function BillingTab({ bills, expenseGroupId, expenseGroupPublicId, emptyState }: {
   bills: Bill[];
+  expenseGroupId: number;
   expenseGroupPublicId: string;
   emptyState: ReactNode;
 }) {
@@ -137,7 +145,7 @@ export default function BillingTab({ bills, expenseGroupPublicId, emptyState }: 
           <section aria-labelledby="upcoming-bills">
             <h3 id="upcoming-bills" className="mb-3 text-base font-semibold">Upcoming bills</h3>
             {upcoming.length > 0 ? (
-              <BillSchedule bills={upcoming} headingId="upcoming-bills" openFirst expenseGroupPublicId={expenseGroupPublicId} />
+              <BillSchedule bills={upcoming} headingId="upcoming-bills" openFirst expenseGroupId={expenseGroupId} expenseGroupPublicId={expenseGroupPublicId} />
             ) : (
               <p className="text-sm text-gray-300">No upcoming bills.</p>
             )}
@@ -145,7 +153,7 @@ export default function BillingTab({ bills, expenseGroupPublicId, emptyState }: 
           {past.length > 0 && (
             <section aria-labelledby="past-bills">
               <h3 id="past-bills" className="mb-3 text-base font-semibold">Past scheduled bills</h3>
-              <BillSchedule bills={past} headingId="past-bills" expenseGroupPublicId={expenseGroupPublicId} />
+              <BillSchedule bills={past} headingId="past-bills" expenseGroupId={expenseGroupId} expenseGroupPublicId={expenseGroupPublicId} />
             </section>
           )}
         </div>

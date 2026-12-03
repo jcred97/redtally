@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { BillingStatus, PrismaClient } from "@/generated/prisma/client";
 import { editableExpenseSelect } from "../expenses/editable";
 
 type BillingInstallment = {
@@ -11,14 +11,31 @@ type BillingInstallment = {
 export type Bill = {
   id: number;
   periodStart: Date;
+  status: BillingStatus;
   periodEnd: Date;
   dueDate: Date;
   totalCentavos: bigint;
   installments: BillingInstallment[];
 };
 
+function validId(id: number) {
+  return Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+}
+
 export function createBillingAccess(db: PrismaClient, requireUserId: () => Promise<string>) {
   return {
+    async setStatus(expenseGroupId: number, billingId: number, status: BillingStatus) {
+      const userId = await requireUserId();
+      if (!validId(expenseGroupId) || !validId(billingId)) throw new TypeError("Choose a valid bill.");
+      if (status !== "UNPAID" && status !== "PAID") throw new TypeError("Choose a valid payment status.");
+
+      const { count } = await db.billing.updateMany({
+        where: { id: billingId, expenseGroupId, expenseGroup: { userId } },
+        data: { status },
+      });
+      if (!count) throw new TypeError("This bill is unavailable.");
+    },
+
     async getUnscheduledPurchases(expenseGroupId: number) {
       const userId = await requireUserId();
       return db.expense.findMany({
@@ -36,7 +53,7 @@ export function createBillingAccess(db: PrismaClient, requireUserId: () => Promi
 
     async get(expenseGroupId: number): Promise<Bill[] | null> {
       const userId = await requireUserId();
-      if (!Number.isInteger(expenseGroupId) || expenseGroupId < 1 || expenseGroupId > 2_147_483_647) {
+      if (!validId(expenseGroupId)) {
         return null;
       }
 
@@ -48,6 +65,7 @@ export function createBillingAccess(db: PrismaClient, requireUserId: () => Promi
             orderBy: [{ dueDate: "asc" }, { id: "asc" }],
             select: {
               id: true,
+              status: true,
               periodStart: true,
               periodEnd: true,
               dueDate: true,

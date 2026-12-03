@@ -39,7 +39,8 @@ test("billing reads isolate groups, sort populated bills by due date across cycl
 
   await save({ ...purchase, title: "15th-cycle purchase", amount: "6.00", spayLaterDueDay: "15" });
   await save({ ...purchase, title: "Later bill", amount: "20.00", date: "2026-10-26", spayLaterDueDay: "5", spayLaterMonths: "1" });
-  await save({ ...purchase, title: "Three installments", amount: "1000.00", spayLaterDueDay: "5" });
+  const threeInstallmentInput = { ...purchase, title: "Three installments", amount: "1000.00", spayLaterDueDay: "5" };
+  const threeInstallmentPurchase = await save(threeInstallmentInput);
   await save({ ...purchase, title: "Single payment", amount: "21474836.47", spayLaterDueDay: "5", spayLaterMonths: "1" });
 
   const unscheduled = {
@@ -85,4 +86,19 @@ test("billing reads isolate groups, sort populated bills by due date across cycl
     { installmentNumber: 1, amountCentavos: 33_334, title: "Three installments", spayLaterMonths: 3 },
     { installmentNumber: 1, amountCentavos: 2_147_483_647, title: "Single payment", spayLaterMonths: 1 },
   ]);
+
+  assert.ok(bills.every(({ status }) => status === "UNPAID"));
+  await assert.rejects(otherBilling.setStatus(group.id, firstBill.id, "PAID"), /unavailable/);
+  await assert.rejects(billing.setStatus(foreign.id, firstBill.id, "PAID"), /unavailable/);
+  await assert.rejects(billing.setStatus(group.id, NaN, "PAID"), /valid bill/);
+  await assert.rejects(billing.setStatus(group.id, firstBill.id, "unknown" as "PAID"), /valid payment status/);
+  await billing.setStatus(group.id, firstBill.id, "PAID");
+  await billing.setStatus(group.id, firstBill.id, "PAID");
+  await expenseAccess.update(group.id, threeInstallmentPurchase.id, group.categories[0].id, {
+    ...threeInstallmentInput, spayLaterCompletedOn: "2026-06-27",
+  }, threeInstallmentPurchase.updatedAt.toISOString());
+  const regenerated = await billing.get(group.id);
+  assert.deepEqual(regenerated?.filter(({ status }) => status === "PAID").map(({ id }) => id), [firstBill.id]);
+  await billing.setStatus(group.id, firstBill.id, "UNPAID");
+  assert.ok((await billing.get(group.id))?.every(({ status }) => status === "UNPAID"));
 });
