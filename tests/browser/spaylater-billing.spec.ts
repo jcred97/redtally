@@ -119,6 +119,41 @@ async function expectSchedule(section: Locator, expected: ExpectedBill[], neares
   }
 }
 
+async function expectScheduleTable(section: Locator, expected: ExpectedBill[], nearestOpen: boolean) {
+  const table = section.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["Due date", "Billing period", "Installments", "Estimated total"]);
+  await expect(table.getByRole("rowheader")).toHaveText(expected.map(({ dueDate }) => dueDate));
+  for (const [index, bill] of expected.entries()) {
+    const group = table.getByRole("rowgroup").filter({ has: section.page().getByRole("rowheader", { name: bill.dueDate, exact: true }) });
+    await expect(group.getByRole("cell", { name: bill.period, exact: true })).toBeVisible();
+    const summary = group.getByRole("row").first();
+    await expect(summary.getByRole("cell", { name: bill.total, exact: true })).toBeVisible();
+    const toggle = summary.getByRole("button");
+    const initiallyOpen = nearestOpen && index === 0;
+    const label = `installments (${bill.installments.length})`;
+    await expect(toggle).toHaveAttribute("aria-expanded", String(initiallyOpen));
+    if (!initiallyOpen) {
+      await expect(toggle).toHaveAccessibleName(`Show ${label}`);
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+    await expect(toggle).toHaveAccessibleName(`Hide ${label}`);
+    for (const { title, number, amount } of bill.installments) {
+      const line = group.getByRole("listitem").filter({ hasText: title });
+      await expect(line.getByRole("link", { name: title, exact: true })).toBeVisible();
+      await expect(line.getByText(`Installment ${number}`, { exact: true })).toBeVisible();
+      await expect(line.getByText(amount, { exact: true })).toBeVisible();
+    }
+    if (!initiallyOpen) {
+      await toggle.press("Space");
+      await expect(toggle).toHaveAccessibleName(`Show ${label}`);
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(toggle).toBeFocused();
+      await expect(group.getByRole("list")).toBeHidden();
+    }
+  }
+}
+
 test("creating and editing SPayLater purchases generates bills without duplicating expenses", async ({ page }) => {
   const data = browserData();
   const groupPath = `/expense-groups/${data.spayLater.publicId}`;
@@ -135,8 +170,7 @@ test("creating and editing SPayLater purchases generates bills without duplicati
 
   await savePurchase(page, { title: threeMonthPurchase, amount: "1000", dueDay: "5th", term: "3 months" });
   await expect(page).toHaveURL(`${groupPath}/billing`);
-  await expectSchedule(upcoming, firstThreeBills, true);
-  await expect(billing.getByRole("article")).toHaveCount(3);
+  await expectScheduleTable(upcoming, firstThreeBills, true);
 
   const historyPath = `${groupPath}/expenses?allMonths=1`;
   const billingTab = tabs.getByRole("link", { name: "Billing", exact: true });
@@ -150,8 +184,7 @@ test("creating and editing SPayLater purchases generates bills without duplicati
   await converted.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(converted).toBeHidden();
   await billingTab.click();
-  await expectSchedule(upcoming, fifthCycleAfterReuse, true);
-  await expect(billing.getByRole("article")).toHaveCount(3);
+  await expectScheduleTable(upcoming, fifthCycleAfterReuse, true);
 
   await page.goto(historyPath);
   const reopened = await editExpense(page, sameCyclePurchase);
@@ -191,8 +224,8 @@ test("creating and editing SPayLater purchases generates bills without duplicati
   await expect(earlierPurchase).toBeHidden();
   await billingTab.click();
   await expect(billing.getByRole("heading", { level: 3 })).toHaveText(["Upcoming bills", "Past scheduled bills"]);
-  await expectSchedule(upcoming, fifthCycleAfterReuse, true);
-  await expectSchedule(past, [{
+  await expectScheduleTable(upcoming, fifthCycleAfterReuse, true);
+  await expectScheduleTable(past, [{
     ...otherCycleBill,
     period: `Jun 5, ${pastYear} to Jul 4, ${pastYear}`,
     dueDate: `Jul 15, ${pastYear}`,
