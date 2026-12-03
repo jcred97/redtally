@@ -14,13 +14,25 @@ import LoadingScreen from "@/app/components/feedback/LoadingScreen";
 import TextInput from "@/app/components/forms/TextInput";
 import { fieldLabelClass } from "@/app/components/forms/field-styles";
 
-export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
+export default function AuthForm({ mode, initialError }: {
+  mode: "sign-in" | "sign-up";
+  initialError?: string | string[];
+}) {
   const router = useRouter();
   const submitting = useRef(false);
   const [authPending, setAuthPending] = useState(false);
   const [redirecting, startNavigation] = useTransition();
-  const [error, setError] = useState("");
   const signingUp = mode === "sign-up";
+  const failureMessage = signingUp
+    ? "We could not create your account. Check your details, or sign in if you already have an account."
+    : "Unable to sign in. Check your email and password. If you have not registered yet, create an account first.";
+  const rateLimitMessage = "Too many attempts. Please wait a moment and try again.";
+  const mismatchMessage = "Your passwords do not match.";
+  const [error, setError] = useState(() => {
+    if (initialError === "rate-limit") return rateLimitMessage;
+    if (initialError === "mismatch" && signingUp) return mismatchMessage;
+    return initialError === "failed" ? failureMessage : "";
+  });
   const pending = authPending || redirecting;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -43,7 +55,7 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     }
 
     if (signingUp && password !== formData.get("confirmPassword")) {
-      setError("Your passwords do not match.");
+      setError(mismatchMessage);
       return;
     }
 
@@ -69,17 +81,7 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       }
 
       if (result.error) {
-        if (result.error.status === 429) {
-          setError("Too many attempts. Please wait a moment and try again.");
-        } else if (signingUp) {
-          setError(
-            "We could not create your account. Check your details, or sign in if you already have an account."
-          );
-        } else {
-          setError(
-            "Unable to sign in. Check your email and password. If you have not registered yet, create an account first."
-          );
-        }
+        setError(result.error.status === 429 ? rateLimitMessage : failureMessage);
 
         return;
       }
@@ -136,7 +138,8 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
               : "Use the email and password you registered with."}
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5" aria-busy={pending}>
+          <form method="post" action="/auth-submit" onSubmit={handleSubmit} className="mt-8 space-y-5" aria-busy={pending}>
+            <input type="hidden" name="mode" value={mode} />
             <fieldset disabled={pending} className="space-y-4">
               {signingUp && (
                 <div>
