@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createExpenseAccess } from "../../app/(dashboard)/_lib/expenses/access";
+import { createExpenseGroupAccess } from "../../app/(dashboard)/_lib/expense-groups/access";
 import { createBillingAccess } from "../../app/(dashboard)/expense-groups/[id]/_lib/billing/access";
 import { createTestDatabase } from "../helpers/database";
 
@@ -99,6 +100,32 @@ test("billing reads isolate groups, sort populated bills by due date across cycl
   }, threeInstallmentPurchase.updatedAt.toISOString());
   const regenerated = await billing.get(group.id);
   assert.deepEqual(regenerated?.filter(({ status }) => status === "PAID").map(({ id }) => id), [firstBill.id]);
+  await context.test("duplicating a group preserves installment terms and independently payable bills", async () => {
+    const groups = createExpenseGroupAccess(client, async () => "owner");
+    const copy = await groups.duplicate(group.id);
+    const snapshot = (expenseGroupId: number) => client.billing.findMany({
+      where: { expenseGroupId },
+      orderBy: [{ dueDate: "asc" }, { dueDay: "asc" }],
+      select: {
+        dueDay: true, periodStart: true, periodEnd: true, statementDate: true, dueDate: true, status: true,
+        installments: {
+          orderBy: { expense: { title: "asc" } },
+          select: {
+            installmentNumber: true, amountCentavos: true,
+            expense: { select: { title: true, spayLaterDueDay: true, spayLaterMonths: true, spayLaterCompletedOn: true } },
+          },
+        },
+      },
+    });
+    const original = await snapshot(group.id);
+    assert.deepEqual(await snapshot(copy.id), original);
+    const copiedBills = await billing.get(copy.id);
+    const unpaid = copiedBills?.find((bill) => bill.status === "UNPAID");
+    assert.ok(unpaid);
+    await billing.setStatus(copy.id, unpaid.id, "PAID");
+    assert.equal((await billing.get(copy.id))?.find((bill) => bill.id === unpaid.id)?.status, "PAID");
+    assert.deepEqual(await snapshot(group.id), original);
+  });
   await billing.setStatus(group.id, firstBill.id, "UNPAID");
   assert.ok((await billing.get(group.id))?.every(({ status }) => status === "UNPAID"));
 });

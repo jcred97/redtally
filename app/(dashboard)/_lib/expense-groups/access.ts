@@ -592,6 +592,12 @@ export function createExpenseGroupAccess(
           });
         }
 
+        await tx.$executeRaw`
+          INSERT INTO "Billing" ("expenseGroupId", "dueDay", "periodStart", "periodEnd", "statementDate", "dueDate", status)
+          SELECT ${copy.id}, "dueDay", "periodStart", "periodEnd", "statementDate", "dueDate", status
+          FROM "Billing" WHERE "expenseGroupId" = ${source.id}
+        `;
+
         for (const category of source.categories) {
           // Map by source ID so categories with identical names remain distinct.
           const copiedCategory = await tx.category.create({
@@ -607,25 +613,41 @@ export function createExpenseGroupAccess(
           // Keep expense rows in PostgreSQL: large nested Prisma inputs otherwise consume
           // substantial JavaScript memory and can outlive the transaction timeout.
           await tx.$executeRaw`
-            INSERT INTO "Expense" (
-              title, merchant, "amountCentavos", date, "timeMinutes", notes, bank,
-              "transactionType", "payLaterProviderKey", "payLaterProviderName",
-              "bankAssignmentId", "expenseGroupId", "categoryId", "createdAt", "updatedAt"
+            -- Allocate IDs once so installments follow the right purchase even for identical expenses.
+            WITH expense_ids AS MATERIALIZED (
+              SELECT id AS source_id, nextval(pg_get_serial_sequence('"Expense"', 'id'))::int AS copy_id
+              FROM "Expense" WHERE "expenseGroupId" = ${source.id} AND "categoryId" = ${category.id}
+            ), copied_expenses AS (
+              INSERT INTO "Expense" (
+                id, title, merchant, "amountCentavos", date, "timeMinutes", notes, bank,
+                "transactionType", "payLaterProviderKey", "payLaterProviderName",
+                "spayLaterDueDay", "spayLaterMonths", "spayLaterCompletedOn",
+                "bankAssignmentId", "expenseGroupId", "categoryId", "createdAt", "updatedAt"
+              )
+              SELECT ids.copy_id, expense.title, expense.merchant, expense."amountCentavos", expense.date,
+                expense."timeMinutes", expense.notes, expense.bank, expense."transactionType",
+                expense."payLaterProviderKey", expense."payLaterProviderName",
+                expense."spayLaterDueDay", expense."spayLaterMonths", expense."spayLaterCompletedOn",
+                copied_assignment.id, ${copy.id}, ${copiedCategory.id},
+                CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+              FROM expense_ids ids JOIN "Expense" expense ON expense.id = ids.source_id
+              LEFT JOIN "BankAssignment" source_assignment ON source_assignment.id = expense."bankAssignmentId"
+              LEFT JOIN "BankAssignment" copied_assignment
+                ON copied_assignment."bankId" = source_assignment."bankId"
+                  AND copied_assignment."expenseGroupId" = ${copy.id}
+              RETURNING id
             )
-            SELECT expense.title, expense.merchant, expense."amountCentavos", expense.date,
-              expense."timeMinutes", expense.notes, expense.bank, expense."transactionType",
-              expense."payLaterProviderKey", expense."payLaterProviderName",
-              copied_assignment.id, ${copy.id}, ${copiedCategory.id},
-              CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
-            FROM "Expense" expense
-            LEFT JOIN "BankAssignment" source_assignment
-              ON source_assignment.id = expense."bankAssignmentId"
-                AND source_assignment."expenseGroupId" = ${source.id}
-            LEFT JOIN "BankAssignment" copied_assignment
-              ON copied_assignment."bankId" = source_assignment."bankId"
-                AND copied_assignment."expenseGroupId" = ${copy.id}
-            WHERE expense."expenseGroupId" = ${source.id}
-              AND expense."categoryId" = ${category.id}
+            INSERT INTO "BillingInstallment" ("expenseGroupId", "billingId", "expenseId", "installmentNumber", "amountCentavos")
+            SELECT ${copy.id}, copied_bill.id, copied_expenses.id, line."installmentNumber", line."amountCentavos"
+            FROM "BillingInstallment" line
+            JOIN expense_ids ids ON ids.source_id = line."expenseId"
+            JOIN copied_expenses ON copied_expenses.id = ids.copy_id
+            JOIN "Billing" bill ON bill.id = line."billingId"
+            JOIN "Billing" copied_bill ON copied_bill."expenseGroupId" = ${copy.id}
+              AND copied_bill."dueDay" = bill."dueDay"
+              AND copied_bill."periodStart" = bill."periodStart"
+              AND copied_bill."periodEnd" = bill."periodEnd"
+            WHERE line."expenseGroupId" = ${source.id}
           `;
         }
         return { id: copy.id, publicId: copy.publicId };
