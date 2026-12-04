@@ -9,6 +9,7 @@ import { prisma } from "@/server/db/client";
 import { isProfilePhoto } from "@/app/lib/auth/profile-photo";
 
 type ConnectionResult = { connection: ReceiptConnection | null } | { error: string };
+type ConnectionMutationResult = ConnectionResult | { accountChanged: true };
 const signInMessage = "Sign in again to manage your settings.";
 
 export async function loadReceiptConnection(): Promise<ConnectionResult> {
@@ -17,9 +18,9 @@ export async function loadReceiptConnection(): Promise<ConnectionResult> {
   return { connection: await getReceiptConnection(user.id) };
 }
 
-export async function saveReceiptConnection(form: FormData): Promise<ConnectionResult> {
+export async function saveReceiptConnection(expectedUserId: string, form: FormData): Promise<ConnectionMutationResult> {
   const user = await getCurrentUser();
-  if (!user) return { error: signInMessage };
+  if (!user || user.id !== expectedUserId) return { accountChanged: true };
   const provider = form.get("provider");
   const suppliedKey = form.get("apiKey");
   const apiKey = typeof suppliedKey === "string" ? suppliedKey.trim() : "";
@@ -42,9 +43,9 @@ export async function saveReceiptConnection(form: FormData): Promise<ConnectionR
   }
 }
 
-export async function disconnectReceiptScanner(): Promise<ConnectionResult> {
+export async function disconnectReceiptScanner(expectedUserId: string): Promise<ConnectionMutationResult> {
   const user = await getCurrentUser();
-  if (!user) return { error: signInMessage };
+  if (!user || user.id !== expectedUserId) return { accountChanged: true };
   try {
     await prisma.receiptScanner.deleteMany({ where: { userId: user.id } });
     revalidatePath("/account-settings");

@@ -110,3 +110,48 @@ test("receipt scanning stays disconnected after switching settings sections", as
     }
   }
 });
+
+for (const operation of ["save", "disconnect"] as const) {
+  test(`a stale receipt scanner form cannot ${operation} after an account switch`, async ({ page }) => {
+    const data = browserData();
+    const otherEmail = "browser-other@example.test";
+    const database = new Client({ connectionString: process.env.REDTALLY_BROWSER_DATABASE_URL });
+    await database.connect();
+    try {
+      await database.query(
+        `INSERT INTO "ReceiptScanner" ("userId", provider, "encryptedKey", "keySuffix")
+         SELECT id, 'openai', email, CASE WHEN id = $1 THEN '1111' ELSE '2222' END
+         FROM "user" WHERE id = $1 OR email = $2`, [data.userId, otherEmail],
+      );
+      const connections = () => database.query(
+        `SELECT s.* FROM "ReceiptScanner" s JOIN "user" u ON u.id = s."userId"
+         WHERE u.id = $1 OR u.email = $2 ORDER BY u.id`, [data.userId, otherEmail],
+      );
+      const before = await connections();
+      expect(before.rows).toHaveLength(2);
+      // Keep the old document open while the shared session cookie changes.
+      await page.route("**/api/auth/get-session", (route) => route.fulfill({ status: 503 }));
+      await page.goto("/account-settings?section=receipt-scanning");
+      await expect(page.getByText("••••1111")).toBeVisible();
+      if (operation === "save") {
+        await page.getByRole("button", { name: "Replace key" }).click();
+        await page.getByLabel("API key", { exact: true }).fill("fixture-only-replacement");
+      }
+      const switched = await page.request.post("/api/auth/sign-in/email", {
+        headers: { origin: process.env.REDTALLY_BROWSER_ORIGIN!, "x-real-ip": "192.0.2.78" },
+        data: { email: otherEmail, password: data.password },
+      });
+      expect(switched.ok()).toBe(true);
+      await page.getByRole("button", { name: operation === "save" ? "Test & Save" : "Disconnect", exact: true }).click();
+      await expect(page.getByText("••••2222")).toBeVisible();
+      expect((await connections()).rows).toEqual(before.rows);
+    } finally {
+      try {
+        await database.query(
+          'DELETE FROM "ReceiptScanner" WHERE "userId" IN (SELECT id FROM "user" WHERE id = $1 OR email = $2)',
+          [data.userId, otherEmail],
+        );
+      } finally { await database.end(); }
+    }
+  });
+}

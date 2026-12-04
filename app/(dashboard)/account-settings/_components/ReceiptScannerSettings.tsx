@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import Select from "@/app/components/forms/Select";
+import { useDashboardUserId } from "@/app/components/auth/SessionRefresh";
 import TextInput from "@/app/components/forms/TextInput";
 import { fieldLabelClass } from "@/app/components/forms/field-styles";
 import { providers, type ReceiptConnection } from "@/app/lib/receipt-scanning/config";
@@ -19,6 +20,7 @@ export default function ReceiptScannerSettings({ initialConnection, onConnected,
   onPendingChange?: (pending: boolean) => void;
 }) {
   const id = useId();
+  const userId = useDashboardUserId();
   const [connection, setConnection] = useState(initialConnection);
   const [provider, setProvider] = useState(initialConnection?.provider ?? "");
   const [replacing, setReplacing] = useState(false);
@@ -34,6 +36,10 @@ export default function ReceiptScannerSettings({ initialConnection, onConnected,
     setNotice("");
     try {
       const result = await action();
+      if ("accountChanged" in result) {
+        window.location.reload();
+        return;
+      }
       if ("error" in result) {
         setError(result.error);
         return;
@@ -56,7 +62,7 @@ export default function ReceiptScannerSettings({ initialConnection, onConnected,
     // The setup dialog can be opened from inside a separate expense form.
     event.stopPropagation();
     const data = new FormData(event.currentTarget);
-    void updateConnection(() => saveReceiptConnection(data), "save");
+    void updateConnection(() => saveReceiptConnection(userId, data), "save");
   }
 
   return (
@@ -77,7 +83,7 @@ export default function ReceiptScannerSettings({ initialConnection, onConnected,
               setReplacing(true);
             }}>Replace key</button>
             <button type="button" className="button-secondary min-h-10 rounded-lg px-4 text-sm" disabled={Boolean(pending)} onClick={() => {
-              void updateConnection(disconnectReceiptScanner, "disconnect");
+              void updateConnection(() => disconnectReceiptScanner(userId), "disconnect");
             }}>{pending === "disconnect" ? "Disconnecting…" : "Disconnect"}</button>
           </div>
         </div>
