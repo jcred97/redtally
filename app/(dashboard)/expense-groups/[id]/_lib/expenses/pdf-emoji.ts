@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import SVGtoPDF from "svg-to-pdfkit";
-import type { TCreatedPdf } from "pdfmake/interfaces";
 
 type LayoutInline = {
   text: string;
@@ -20,7 +19,7 @@ type LayoutLine = {
   getHeight(): number;
 };
 
-type LayoutPage = {
+export type LayoutPage = {
   items: Array<{ type: string; item: LayoutLine }>;
 };
 
@@ -82,42 +81,23 @@ function drawEmoji(document: PDFKit.PDFDocument, artwork: Record<string, string>
   }
 }
 
-export async function drawColorEmoji(pdf: TCreatedPdf, signal?: AbortSignal) {
+export async function drawPageEmoji(document: PDFKit.PDFDocument, page: LayoutPage, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const document = await pdf.getStream();
-  signal?.throwIfAborted();
-
-  // pdfmake 0.3.14 retains its laid-out lines on the PDFKit stream. Keep this
-  // private integration here: upgrading pdfmake requires checking these shapes
-  // and the rendered-color/page-wrapping regressions before changing the pin.
-  const pages = (document as PDFKit.PDFDocument & { _pdfMakePages?: unknown })._pdfMakePages;
-  if (!Array.isArray(pages)) throw new Error("PDF emoji rendering requires pdfmake 0.3.14 layout metadata.");
-  const buffered = document.bufferedPageRange();
-  if (buffered.start !== 0 || buffered.count !== pages.length) {
-    throw new Error("PDF emoji rendering requires all pages to be buffered.");
-  }
-
-  for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
-    signal?.throwIfAborted();
-    const page = pages[pageIndex] as LayoutPage;
-    if (!page || !Array.isArray(page.items)) throw new Error("The PDF emoji page layout is unavailable.");
-    document.switchToPage(pageIndex);
-    for (const item of page.items) {
-      if (item.type !== "line") continue;
-      const line = item.item;
-      if (!line || !Array.isArray(line.inlines)
-        || typeof line.getAscenderHeight !== "function" || typeof line.getHeight !== "function") {
-        throw new Error("The PDF emoji line layout is unavailable.");
-      }
-      for (const inline of line.inlines) {
-        signal?.throwIfAborted();
-        // The text builder reserves opacity zero exclusively for emoji. Its
-        // original Unicode stays selectable underneath the colored vectors.
-        if (inline.opacity !== 0) continue;
-        const artwork = await loadColorArtwork();
-        signal?.throwIfAborted();
-        drawEmoji(document, artwork, line, inline);
-      }
+  if (!page || !Array.isArray(page.items)) throw new Error("The PDF emoji page layout is unavailable.");
+  let artwork: Record<string, string> | undefined;
+  for (const item of page.items) {
+    if (item.type !== "line") continue;
+    const line = item.item;
+    if (!line || !Array.isArray(line.inlines)
+      || typeof line.getAscenderHeight !== "function" || typeof line.getHeight !== "function") {
+      throw new Error("The PDF emoji line layout is unavailable.");
+    }
+    for (const inline of line.inlines) {
+      // The original Unicode stays selectable beneath the color artwork.
+      if (inline.opacity !== 0) continue;
+      artwork ??= await loadColorArtwork();
+      signal?.throwIfAborted();
+      drawEmoji(document, artwork, line, inline);
     }
   }
 }

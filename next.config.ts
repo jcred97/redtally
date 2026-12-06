@@ -15,8 +15,13 @@ const nextConfig: NextConfig = {
       })),
     ];
   },
+  serverExternalPackages: ["pdfmake"],
   outputFileTracingIncludes: {
-    "/expense-groups/*/export": ["./server/pdf/fonts/**/*", "./server/pdf/emoji/**/*"],
+    "/expense-groups/*/export": [
+      "./node_modules/pdfmake/fonts/Roboto/*.ttf",
+      "./server/pdf/fonts/**/*",
+      "./server/pdf/emoji/**/*",
+    ],
   },
 };
 

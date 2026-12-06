@@ -71,7 +71,7 @@ async function pdfText(response: Response, inspectGlyphs = false, outlineCharact
   } finally { await loading.destroy(); }
 }
 
-async function renderedEmoji(response: Response, character: string) {
+async function renderedEmoji(response: Response, character: string, pageNumber = 1) {
   const pdf = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loading = pdf.getDocument({
     data: new Uint8Array(await response.arrayBuffer()), useWasm: false,
@@ -84,7 +84,7 @@ async function renderedEmoji(response: Response, character: string) {
   };
   let target: ReturnType<typeof factory.create> | undefined;
   try {
-    const page = await document.getPage(1);
+    const page = await document.getPage(pageNumber);
     const text = await page.getTextContent();
     const item = text.items.find((item) => "str" in item && item.str === character);
     assert.ok(item && "str" in item, `Missing selectable emoji: ${character}`);
@@ -244,10 +244,13 @@ test("PDF preserves mixed CJK and emoji notes across line wraps and page boundar
     title: `記録${index + 1} 🛒`,
     notes: Array.from({ length: 24 }, (_, note) => `${index + 1}-${note + 1}: ${phrase}`).join("\n"),
   }));
-  const result = await pdfText(await expensePdfResponse(source(expenses)), true);
+  const response = await expensePdfResponse(source(expenses));
+  const result = await pdfText(response.clone(), true);
   const compact = (value: string) => value.replace(/\s/gu, "");
   const text = compact(result.text);
   assert.ok(result.pages > 1);
+  assert.match(result.text, new RegExp(`${result.pages} / ${result.pages}`));
+  assert.ok((await renderedEmoji(response, "🇵🇭", result.pages)).colored > 20);
   for (const expense of expenses) {
     assert.ok(text.includes(compact(expense.title)), `Missing expense heading: ${expense.title}`);
     for (const note of expense.notes.split("\n")) {

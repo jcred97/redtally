@@ -23,10 +23,10 @@ country-code lettering, which is invisible beneath the color artwork. OpenMoji
 handles other emoji text, preserving skin-tone and joined-sequence text that can
 share glyphs in Noto Emoji. Explicit text-presentation symbols stay monochrome.
 
-`pdf-emoji.ts` uses pdfmake's completed line positions to align the color artwork.
-This small adapter depends on pdfmake's internal `_pdfMakePages` metadata, so the
-package is pinned to `0.3.14`. When updating it, verify the adapter against the
-installed renderer and run both text-extraction and rendered-color regressions.
+`pdf-emoji.ts` draws the color artwork on each page using the line positions
+from that page's layout. The adapter relies on pdfmake's internal line and inline
+formats. The package is pinned to `0.3.14`. When updating it, verify the adapter
+against the installed renderer and run the text-extraction and rendered-color tests.
 
 OpenMoji emojis designed by [OpenMoji](https://openmoji.org/), the open-source emoji and
 icon project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

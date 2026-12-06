@@ -2,14 +2,10 @@ import type { ExpenseExportRow } from "@/app/(dashboard)/_lib/expense-groups/acc
 import { expenseTimeInput } from "@/app/lib/expenses/date";
 import { paymentMethodLabels } from "@/app/lib/expenses/payment";
 import writeXlsxFile, { type SheetData } from "write-excel-file/node";
-import pdfMake from "pdfmake/build/pdfmake";
-import pdfFonts from "pdfmake/build/vfs_fonts";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 import { expenseExportHeaders } from "./export";
 import { createPdfText } from "./pdf-text";
-import { drawColorEmoji } from "./pdf-emoji";
-
-pdfMake.addVirtualFileSystem(pdfFonts);
+import { renderExpensePdf } from "./pdf-render";
 
 type ExpenseExportSource = {
   publicId: string;
@@ -69,48 +65,60 @@ export async function expenseXlsxResponse(source: ExpenseExportSource, signal?: 
   return fileResponse(new Uint8Array(buffer), source, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
+function appendPdfExpense(content: Content[], expense: ExpenseExportRow, pdfText: ReturnType<typeof createPdfText>) {
+  const heading = `${expense.title} - PHP ${amountText(expense.amountCentavos)}`;
+  // pdfmake clips unbreakable blocks taller than a page. Allow unusually long
+  // legacy titles and titles with many explicit line breaks to flow normally.
+  const keepHeadingWithDate = heading.length <= 160 && heading.split(/[\r\n\u2028\u2029]/u).length <= 24;
+  content.push({
+    // Move only the heading and the opening details together; the rest of the
+    // expense, including notes longer than a page, can break naturally.
+    unbreakable: keepHeadingWithDate,
+    stack: [
+      { text: pdfText.text(heading), bold: true, fontSize: 12, margin: [0, 12, 0, 5] },
+      {
+        text: [
+          `Date: ${expense.date.toISOString().slice(0, 10)}`,
+          ...(expense.timeMinutes === null ? [] : [`Time (Asia/Manila): ${expenseTimeInput(expense.timeMinutes)}`]),
+        ].join("\n"),
+        lineHeight: 1.25,
+      },
+    ],
+  });
+  content.push({
+    text: pdfText.text([
+      `Category: ${expense.categoryName}`,
+      `Merchant: ${expense.merchant ?? "-"}`,
+      `Payment Method: ${paymentText(expense) || "-"}`,
+      `Payment Provider: ${expense.paymentProviderName ?? "-"}`,
+      `Notes: ${expense.notes ?? "-"}`,
+    ].join("\n")),
+    lineHeight: 1.25,
+  });
+}
+
 export async function expensePdfResponse(source: ExpenseExportSource, signal?: AbortSignal) {
-  const expenses = await collectExpenses(source, signal);
   const pdfText = createPdfText();
-  const total = expenses.reduce((sum, expense) => sum + BigInt(expense.amountCentavos), BigInt(0));
-  const content: Content[] = [
+  const content: Content[] = [];
+  let count = 0;
+  let total = BigInt(0);
+  signal?.throwIfAborted();
+  for await (const batch of source.batches()) {
+    signal?.throwIfAborted();
+    count += batch.length;
+    for (const expense of batch) {
+      total += BigInt(expense.amountCentavos);
+      appendPdfExpense(content, expense, pdfText);
+    }
+  }
+  signal?.throwIfAborted();
+  content.unshift(
     { text: "Expenses", fontSize: 22, bold: true, margin: [0, 0, 0, 8] },
-    { text: `Expense count: ${expenses.length}`, margin: [0, 0, 0, 4] },
+    { text: `Expense count: ${count}`, margin: [0, 0, 0, 4] },
     { text: `Total: PHP ${amountText(total)}`, bold: true, margin: [0, 0, 0, 6] },
     { text: "Includes all expenses matching the selected history filters. Times are in Asia/Manila.", color: "#555555", margin: [0, 0, 0, 18] },
-  ];
-  if (expenses.length === 0) content.push({ text: "No expenses match the selected filters." });
-  for (const expense of expenses) {
-    const heading = `${expense.title} - PHP ${amountText(expense.amountCentavos)}`;
-    // pdfmake clips unbreakable blocks taller than a page. Allow unusually long
-    // legacy titles and titles with many explicit line breaks to flow normally.
-    const keepHeadingWithDate = heading.length <= 160 && heading.split(/[\r\n\u2028\u2029]/u).length <= 24;
-    content.push({
-      // Move only the heading and the opening details together; the rest of the
-      // expense, including notes longer than a page, can break naturally.
-      unbreakable: keepHeadingWithDate,
-      stack: [
-        { text: pdfText.text(heading), bold: true, fontSize: 12, margin: [0, 12, 0, 5] },
-        {
-          text: [
-            `Date: ${expense.date.toISOString().slice(0, 10)}`,
-            ...(expense.timeMinutes === null ? [] : [`Time (Asia/Manila): ${expenseTimeInput(expense.timeMinutes)}`]),
-          ].join("\n"),
-          lineHeight: 1.25,
-        },
-      ],
-    });
-    content.push({
-      text: pdfText.text([
-        `Category: ${expense.categoryName}`,
-        `Merchant: ${expense.merchant ?? "-"}`,
-        `Payment Method: ${paymentText(expense) || "-"}`,
-        `Payment Provider: ${expense.paymentProviderName ?? "-"}`,
-        `Notes: ${expense.notes ?? "-"}`,
-      ].join("\n")),
-      lineHeight: 1.25,
-    });
-  }
+  );
+  if (count === 0) content.push({ text: "No expenses match the selected filters." });
   const definition: TDocumentDefinitions = {
     info: { title: "Expenses", author: "Redtally" },
     pageSize: "A4", pageMargins: [40, 40, 40, 45],
@@ -132,11 +140,6 @@ export async function expensePdfResponse(source: ExpenseExportSource, signal?: A
       alignment: "center", margin: [0, 12, 0, 0],
     }),
   };
-  await pdfText.loadFonts();
-  signal?.throwIfAborted();
-  const pdf = pdfMake.createPdf(definition, { bufferPages: pdfText.hasColorEmoji() });
-  if (pdfText.hasColorEmoji()) await drawColorEmoji(pdf, signal);
-  const buffer = await pdf.getBuffer();
-  signal?.throwIfAborted();
-  return fileResponse(new Uint8Array(buffer), source, "pdf", "application/pdf");
+  const bytes = await renderExpensePdf(definition, pdfText.hasColorEmoji(), signal);
+  return fileResponse(bytes, source, "pdf", "application/pdf");
 }
